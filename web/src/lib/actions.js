@@ -25,7 +25,9 @@ export async function getIt(b) {
     bustCache('/api/');
     useSystem.getState().refresh();
     if (r.grabbed) toast.ok(`Downloading “${b.title}”`);
-    else toast.ok(`No release yet. “${b.title}” is on your Wanted list.`);
+    else if (r.candidates > 0)
+      toast.ok(`No exact match for “${b.title}”, but ${r.candidates} possible ${r.candidates === 1 ? 'release' : 'releases'} found. Open the book and press “Choose release” to pick one.`);
+    else toast.ok(`“${b.title}” is not on your indexers yet. It is on your Wanted list, and bookreaderr checks again every few hours.`);
     return r.grabbed;
   } catch (e) {
     toast.err(e.message);

@@ -284,9 +284,10 @@ export async function restore() {
 // Wanted list (like Sonarr's "Wanted"): search Prowlarr and grab the best match.
 export async function autoGrab(book) {
   const s = settings();
-  const q = `${book.title} ${(book.authors || [])[0] || ''}`.trim();
-  const results = await prowlarr.search(q, book);
-  const best = results.find((r) => r.seeders >= (s.minSeeders || 1) && r.format !== 'ebook' && r.score >= 40);
+  const results = await prowlarr.findForBook(book);
+  const best = results.find((r) => r.confident && r.seeders >= (s.minSeeders || 1));
+  // Remember how many possible (not exact) matches there were, so the user can pick one.
+  book.candidates = results.filter((r) => r.seeders >= 1 && (r.rel?.titleHit || 0) >= 0.5).length;
   if (!best) return null;
   return grab({ release: best, book, requestedBy: book.requestedBy || [] });
 }

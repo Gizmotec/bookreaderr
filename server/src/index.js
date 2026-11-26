@@ -161,7 +161,8 @@ app.get('/api/book/:asin', wrap(async (req, res) => {
 // ---------- releases / grab ----------
 app.get('/api/releases', wrap(async (req, res) => {
   const book = req.query.asin ? await audible.product(String(req.query.asin)).catch(() => null) : null;
-  const q = String(req.query.q || (book ? `${book.title} ${book.authors[0] || ''}` : '')).trim();
+  const q = String(req.query.q || '').trim();
+  if (book && !q) return res.json(await prowlarr.findForBook(book));
   if (!q) return res.json([]);
   res.json(await prowlarr.search(q, book));
 }));
@@ -242,8 +243,10 @@ app.post('/api/wanted/:asin/search', wrap(async (req, res) => {
   w.lastSearchedAt = Date.now();
   const rec = await downloads.autoGrab(w);
   if (rec) w.status = 'downloading';
+  const candidates = w.candidates || 0;
+  delete w.candidates;
   store.save();
-  res.json({ grabbed: !!rec, download: rec });
+  res.json({ grabbed: !!rec, download: rec, candidates });
 }));
 
 // ---------- library ----------

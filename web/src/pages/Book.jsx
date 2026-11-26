@@ -5,7 +5,7 @@ import { api, bustCache, cached } from '../api';
 import Cover from '../components/Cover';
 import { CatalogCard, Shelf, shelfItem } from '../components/BookCard';
 import ReleasesPanel from '../components/ReleasesPanel';
-import { IconButton, Spinner, toast } from '../components/ui';
+import { Button, IconButton, Spinner, toast } from '../components/ui';
 import { minutes, safeHtml, joinNames } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { getIt, toPayload } from '../lib/actions';
@@ -188,9 +188,9 @@ export default function Book() {
             <IconButton label={b.wanted ? 'Remove from Wanted' : 'Add to Wanted'} size="lg" onClick={toggleWanted} disabled={busy === 'wanted'} className={b.wanted ? '!text-accent-400' : ''}>
               {b.wanted ? <BookmarkCheck className="size-7" /> : <Bookmark className="size-7" strokeWidth={1.6} />}
             </IconButton>
-            <IconButton label="Choose a release" size="lg" onClick={() => setPanel(true)}>
-              <ListFilter className="size-7" strokeWidth={1.6} />
-            </IconButton>
+            <Button variant="outline" size="sm" onClick={() => setPanel(true)} title="See every release your indexers found and pick one">
+              <ListFilter className="size-4" /> Choose release
+            </Button>
           </>
         )}
         {b.inLibrary && (

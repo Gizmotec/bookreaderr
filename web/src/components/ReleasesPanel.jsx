@@ -61,7 +61,7 @@ export default function ReleasesPanel({ open, onClose, book, onGrabbed }) {
   };
 
   const sorted = results
-    ? [...results].sort((a, b) => (sort === 'seeders' ? b.seeders - a.seeders : sort === 'size' ? b.size - a.size : b.score - a.score))
+    ? [...results].sort((a, b) => (sort === 'seeders' ? b.seeders - a.seeders : sort === 'size' ? b.size - a.size : (b.confident ? 1 : 0) - (a.confident ? 1 : 0) || b.score - a.score))
     : null;
   const best = results?.find((r) => r.format !== 'ebook' && r.seeders > 0);
 
@@ -143,6 +143,7 @@ export default function ReleasesPanel({ open, onClose, book, onGrabbed }) {
                       )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-400">
+                      {r.confident && <span className="rounded-md bg-accent-400 px-1.5 py-0.5 font-bold text-black">Exact match</span>}
                       {r.format && <span className={`rounded-md px-1.5 py-0.5 font-semibold uppercase ${FMT[r.format] || 'bg-white/[0.07] text-ink-200'}`}>{r.format}</span>}
                       <span>{r.indexer}</span>
                       <span>{bytes(r.size)}</span>
