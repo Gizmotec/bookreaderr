@@ -18,12 +18,12 @@ const RG = 'media,contributors,product_attrs,product_desc,rating,series,category
 const cache = new Map();
 const TTL = 1000 * 60 * 30;
 
-function host() {
-  return HOSTS[settings().audibleRegion] || HOSTS.us;
+function host(region) {
+  return HOSTS[region || settings().audibleRegion] || HOSTS.us;
 }
 
-async function call(pathname, params = {}) {
-  const url = new URL(`https://${host()}/1.0/${pathname}`);
+async function call(pathname, params = {}, region) {
+  const url = new URL(`https://${host(region)}/1.0/${pathname}`);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') url.searchParams.set(k, v);
   const key = url.toString();
   const hit = cache.get(key);
@@ -68,15 +68,19 @@ export function normalize(p) {
 
 const list = (data) => (data.products || data.similar_products || []).map(normalize).filter((b) => b && b.title);
 
-export async function search(q, page = 0, num = 30) {
-  const data = await call('catalog/products', {
-    keywords: q,
-    num_results: num,
-    page,
-    products_sort_by: 'Relevance',
-    response_groups: RG,
-    image_sizes: '500,900',
-  });
+export async function search(q, page = 0, num = 30, region) {
+  const data = await call(
+    'catalog/products',
+    {
+      keywords: q,
+      num_results: num,
+      page,
+      products_sort_by: 'Relevance',
+      response_groups: RG,
+      image_sizes: '500,900',
+    },
+    region
+  );
   return { total: data.total_results || 0, items: list(data) };
 }
 

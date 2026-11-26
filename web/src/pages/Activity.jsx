@@ -126,7 +126,7 @@ function WantedRow({ w, onChange }) {
     setBusy(true);
     try {
       const r = await api.post(`/api/wanted/${w.asin}/search`);
-      toast[r.grabbed ? 'ok' : 'err'](r.grabbed ? `Downloading “${w.title}”` : 'No good release found yet');
+      toast.ok(r.grabbed ? `Downloading “${w.title}”` : r.searching ? 'Still searching in more ways. This row updates when it is done.' : r.note || 'No exact match yet.');
       onChange();
     } catch (e) {
       toast.err(e.message);
@@ -144,11 +144,18 @@ function WantedRow({ w, onChange }) {
           {w.title}
         </Link>
         <div className="truncate text-xs text-ink-400">{joinNames(w.authors)}</div>
+        {w.note && w.status !== 'downloading' && <div className="mt-1 line-clamp-2 text-xs text-ink-300">{w.note}</div>}
         <div className="mt-1 text-xs text-ink-500">
-          {w.status === 'downloading' ? 'Downloading' : w.lastSearchedAt ? `Last searched ${ago(w.lastSearchedAt)}` : 'Not searched yet'}
+          {w.status === 'downloading'
+            ? 'Downloading'
+            : w.searching
+              ? 'Searching now…'
+              : [w.lastSearchedAt ? `Searched ${ago(w.lastSearchedAt)}` : 'Not searched yet', w.nextSearchAt && w.nextSearchAt > Date.now() ? `next try ${new Date(w.nextSearchAt).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
         </div>
       </div>
-      <Button variant="ghost" size="sm" onClick={search} loading={busy} disabled={w.status === 'downloading'}>
+      <Button variant="ghost" size="sm" onClick={search} loading={busy || w.searching} disabled={w.status === 'downloading'}>
         {!busy && <Search className="size-3.5" />} Search now
       </Button>
       <Button

@@ -30,7 +30,7 @@ export async function test(url, key) {
   return { version: status.version, indexers: indexers.filter((i) => i.enable).length };
 }
 
-const norm = (s) => (s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+export const norm = (s) => (s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'your', 'you', 'are', 'how', 'what', 'that', 'this', 'novel', 'book', 'audiobook', 'edition', 'unabridged']);
 // Significant words. Numbers always count ("Tutorial 7" must not match books 1-3).
 const words = (s) => norm(s).split(' ').filter((w) => (w.length > 1 || /\d/.test(w)) && !STOP.has(w));
@@ -48,7 +48,7 @@ export function cleanTitle(t) {
     .replace(/\s+/g, ' ')
     .trim();
 }
-const surname = (name) => norm(name).split(' ').filter((w) => w.length > 1).pop() || '';
+export const surname = (name) => norm(name).split(' ').filter((w) => w.length > 1).pop() || '';
 
 function detectFormat(title) {
   const t = title.toLowerCase();
@@ -86,6 +86,10 @@ function relevance(r, book) {
   const toks = t.split(' ');
   const want = words(cleanTitle(book.title));
   const authorToks = new Set((book.authors || []).flatMap((a) => norm(a).split(' ')));
+  // Words that may stand before the title: author, series name and number ("Bobiverse 6 The Infinite Extent").
+  const series = (book.series || [])[0];
+  const okBefore = new Set([...authorToks, ...(series?.title ? norm(series.title).split(' ') : []), 'book', 'vol', 'volume', 'part', 'series']);
+  const subtitleWords = words(book.subtitle || '');
   const authors = [...(book.authors || [])].map(surname).filter(Boolean);
   const author = authors.some((a) => new RegExp(`\\b${a}\\b`).test(t));
   if (!want.length) return { titleHit: 1, author, phrase: true, shortTitle: true };
@@ -98,9 +102,13 @@ function relevance(r, book) {
   let phrase = false;
   for (let i = 0; i + ph.length <= toks.length && !phrase; i++) {
     if (ph.some((w, j) => toks[i + j] !== w)) continue;
-    const before = toks.slice(0, i).filter((w) => !authorToks.has(w) && !TAGS.has(w) && !ARTICLES.has(w) && !/^\d+$/.test(w) && w.length > 1);
+    const before = toks.slice(0, i).filter((w) => !okBefore.has(w) && !TAGS.has(w) && !ARTICLES.has(w) && !/^\d+$/.test(w) && w.length > 1);
     const next = toks[i + ph.length];
-    phrase = before.length === 0 && !(next && CONNECTORS.has(next) && want.length <= 3);
+    // A connector after a short title means a longer, different title ("Secrets of ...")
+    // unless what follows is this book's own subtitle ("Vietnam: An Epic Tragedy").
+    const rest = toks.slice(i + ph.length, i + ph.length + 8).join(' ');
+    const ownSubtitle = subtitleWords.length > 0 && subtitleWords.filter((w) => new RegExp(`\\b${w}\\b`).test(rest)).length / subtitleWords.length >= 0.6;
+    phrase = before.length === 0 && !(next && CONNECTORS.has(next) && want.length <= 3 && !ownSubtitle);
   }
   return { titleHit: hit, author, phrase, numbersOk, shortTitle: want.length <= 2 };
 }
@@ -140,7 +148,7 @@ export function isConfident(r, book, minSeeders = 1) {
   return rel.author || (hinted && rel.phrase);
 }
 
-async function rawSearch(query, categories = []) {
+export async function rawSearch(query, categories = []) {
   const params = new URLSearchParams({ query, type: 'search', limit: '100' });
   for (const c of categories) params.append('categories', String(c));
   try {
@@ -169,13 +177,18 @@ function shape(r, book) {
     kind: categoryKind(r.categories),
     video: VIDEO.test(norm(r.title)),
   };
-  if (book) out.rel = relevance(out, book);
+  if (book) {
+    // Judge against the book's own title, and against its titles in other stores (if known).
+    const variants = [book, ...(book._alts || []).map((a) => ({ ...book, title: a.title, subtitle: a.subtitle }))];
+    const rank = (x) => (x.numbersOk ? 8 : 0) + (x.phrase ? 4 : 0) + (x.author ? 2 : 0) + x.titleHit;
+    out.rel = variants.map((v) => relevance(out, v)).reduce((a, b) => (rank(b) > rank(a) ? b : a));
+  }
   out.score = score(out, book);
   if (book) out.confident = isConfident(out, book, settings().minSeeders || 1);
   return out;
 }
 
-function mergeShape(lists, book) {
+export function mergeShape(lists, book) {
   const seen = new Map();
   for (const list of lists)
     for (const r of list) {

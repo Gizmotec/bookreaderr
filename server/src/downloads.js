@@ -9,6 +9,7 @@ import { DATA_DIR, DOWNLOADS_DIR, LIBRARY_DIR } from './paths.js';
 import * as builtin from './clients/builtin.js';
 import * as qbit from './clients/qbittorrent.js';
 import * as prowlarr from './prowlarr.js';
+import * as finder from './finder.js';
 import * as library from './library.js';
 import { AUDIO_EXT } from './library.js';
 
@@ -281,31 +282,59 @@ export async function restore() {
   }
 }
 
-// Wanted list (like Sonarr's "Wanted"): search Prowlarr and grab the best match.
-export async function autoGrab(book) {
+// Wanted list (like Sonarr's "Wanted"): run the fallback ladder and grab the right release.
+// Saves what happened on the wanted entry (outcome, note, when to try again).
+export async function autoGrab(w, { budgetMs = Infinity, fromStep = 0 } = {}) {
   const s = settings();
-  const results = await prowlarr.findForBook(book);
-  const best = results.find((r) => r.confident && r.seeders >= (s.minSeeders || 1));
-  // Remember how many possible (not exact) matches there were, so the user can pick one.
-  book.candidates = results.filter((r) => r.seeders >= 1 && (r.rel?.titleHit || 0) >= 0.5).length;
-  if (!best) return null;
-  return grab({ release: best, book, requestedBy: book.requestedBy || [] });
+  const h = await finder.hunt(w, { budgetMs, fromStep });
+  if (!h.done) return { rec: null, hunt: h };
+  w.lastSearchedAt = Date.now();
+  w.searchCount = (w.searchCount || 0) + 1;
+  if (h.outcome === 'found') {
+    w.outcome = 'found';
+    w.note = null;
+    const rec = await grab({ release: h.best, book: w, requestedBy: w.requestedBy || [] });
+    w.status = 'downloading';
+    save();
+    return { rec, hunt: h };
+  }
+  w.outcome = h.outcome;
+  w.note = h.note;
+  w.candidates = (h.possible || []).length + (h.packs || []).length;
+  const every = (s.autoSearchIntervalHours || 6) * 3600000;
+  w.nextSearchAt = h.retryAt || Date.now() + every;
+  save();
+  return { rec: null, hunt: h };
+}
+
+// Keep searching after the HTTP request has answered.
+export function continueHunt(asin, fromStep) {
+  const w = get().wanted[asin];
+  if (!w) return;
+  w.searching = true;
+  save();
+  autoGrab(w, { fromStep })
+    .catch((e) => (w.lastError = e.message))
+    .finally(() => {
+      delete w.searching;
+      save();
+    });
 }
 
 async function wantedSweep() {
   const s = settings();
   if (!s.autoSearchWanted || !s.prowlarrUrl) return;
   const now = Date.now();
-  const interval = (s.autoSearchIntervalHours || 6) * 3600 * 1000;
+  const every = (s.autoSearchIntervalHours || 6) * 3600 * 1000;
   for (const w of Object.values(get().wanted)) {
-    if (w.status !== 'wanted') continue;
-    if (w.lastSearchedAt && now - w.lastSearchedAt < interval) continue;
-    w.lastSearchedAt = now;
+    if (w.status !== 'wanted' || w.searching) continue;
+    const due = w.nextSearchAt || (w.lastSearchedAt ? w.lastSearchedAt + every : 0);
+    if (due > now) continue;
     try {
-      const rec = await autoGrab(w);
-      if (rec) w.status = 'downloading';
+      await autoGrab(w);
     } catch (e) {
       w.lastError = e.message;
+      w.nextSearchAt = now + every;
     }
     save();
   }

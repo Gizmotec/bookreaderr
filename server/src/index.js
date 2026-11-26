@@ -6,6 +6,7 @@ import { PORT, WEB_DIST, LIBRARY_DIR, DOWNLOADS_DIR, DATA_DIR } from './paths.js
 import * as store from './store.js';
 import * as audible from './audible.js';
 import * as prowlarr from './prowlarr.js';
+import * as finder from './finder.js';
 import * as library from './library.js';
 import * as downloads from './downloads.js';
 import * as qbit from './clients/qbittorrent.js';
@@ -162,6 +163,13 @@ app.get('/api/book/:asin', wrap(async (req, res) => {
 app.get('/api/releases', wrap(async (req, res) => {
   const book = req.query.asin ? await audible.product(String(req.query.asin)).catch(() => null) : null;
   const q = String(req.query.q || '').trim();
+  // deep=1 runs the whole fallback ladder (author, series, other stores...).
+  if (book && !q && req.query.deep === '1') {
+    const w = db().wanted[book.asin];
+    const h = await finder.hunt({ ...book, ...(w ? { requestedBy: w.requestedBy } : {}) });
+    const list = h.results || [];
+    return res.json(h.outcome === 'found' ? list : [...list.filter((r) => r.pack), ...list.filter((r) => !r.pack)]);
+  }
   if (book && !q) return res.json(await prowlarr.findForBook(book));
   if (!q) return res.json([]);
   res.json(await prowlarr.search(q, book));
@@ -240,13 +248,14 @@ app.delete('/api/wanted/:asin', (req, res) => {
 app.post('/api/wanted/:asin/search', wrap(async (req, res) => {
   const w = db().wanted[req.params.asin];
   if (!w || !seesWanted(req, w)) return res.status(404).json({ error: 'Not in wanted list' });
-  w.lastSearchedAt = Date.now();
-  const rec = await downloads.autoGrab(w);
-  if (rec) w.status = 'downloading';
-  const candidates = w.candidates || 0;
-  delete w.candidates;
-  store.save();
-  res.json({ grabbed: !!rec, download: rec, candidates });
+  if (w.searching) return res.json({ grabbed: false, searching: true });
+  // Try the quick steps now. If they take longer than ~25 s, keep going in the background.
+  const { rec, hunt } = await downloads.autoGrab(w, { budgetMs: 25000 });
+  if (!hunt.done) {
+    downloads.continueHunt(w.asin, hunt.nextStep);
+    return res.json({ grabbed: false, searching: true });
+  }
+  res.json({ grabbed: !!rec, download: rec?.id ? rec : null, outcome: w.outcome || hunt.outcome, note: w.note || null, candidates: w.candidates || 0, step: hunt.step || null });
 }));
 
 // ---------- library ----------
