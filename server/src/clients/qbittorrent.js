@@ -1,7 +1,7 @@
 // qBittorrent WebUI API client (for people who already run qBit in their *arr stack).
 import { settings } from '../store.js';
 
-let sid = null;
+let sid = null; // full cookie pair, e.g. "SID=abc" or "QBT_SID_8080=abc" (qBittorrent 5.2+)
 
 function base(o) {
   const s = o || settings();
@@ -26,8 +26,9 @@ async function login(o) {
   const text = await res.text();
   if (!res.ok || text.trim() === 'Fails.') throw new Error('qBittorrent login failed. Check username and password.');
   const cookie = res.headers.get('set-cookie') || '';
-  const m = cookie.match(/SID=([^;]+)/);
-  sid = m ? m[1] : sid || 'none';
+  // qBittorrent 5.2 renamed the cookie from SID to QBT_SID_<port>. Keep whatever name it sends.
+  const m = cookie.match(/\b((?:QBT_)?SID(?:_\d+)?)=([^;]+)/);
+  sid = m ? `${m[1]}=${m[2]}` : sid || 'SID=none';
   return sid;
 }
 
@@ -37,7 +38,7 @@ async function api(path, { method = 'GET', body, o } = {}, retry = true) {
   const res = await fetch(`${url}${path}`, {
     method,
     body,
-    headers: { Cookie: `SID=${sid}`, Referer: url },
+    headers: { Cookie: sid, Referer: url },
     signal: AbortSignal.timeout(20000),
   });
   if (res.status === 403 && retry) {
