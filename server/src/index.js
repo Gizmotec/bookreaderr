@@ -89,6 +89,12 @@ const HOME_SHELVES = [
   { key: 'history', match: /^history/i, title: 'History' },
   { key: 'romance', match: /romance/i, title: 'Romance' },
   { key: 'business', match: /business/i, title: 'Business & Careers' },
+  { key: 'comedy', match: /comedy/i, title: 'Comedy & Humor' },
+  { key: 'health', match: /health/i, title: 'Health & Wellness' },
+  { key: 'science', match: /science & engineering/i, title: 'Science' },
+  { key: 'politics', match: /politics/i, title: 'Politics & Society' },
+  { key: 'teen', match: /teen/i, title: 'Teen & Young Adult' },
+  { key: 'kids', match: /children/i, title: "Children's" },
 ];
 
 app.get('/api/discover/home', wrap(async (req, res) => {
@@ -97,7 +103,7 @@ app.get('/api/discover/home', wrap(async (req, res) => {
     HOME_SHELVES.map(async (s) => {
       const cat = cats.find((c) => s.match.test(c.name));
       if (!cat) return null;
-      const items = await audible.shelf({ categoryId: cat.id, sort: 'BestSellers' }).catch(() => []);
+      const items = await audible.shelf({ categoryId: cat.id, sort: 'BestSellers', num: 50 }).catch(() => []);
       return { key: s.key, title: s.title, categoryId: cat.id, items: decorate(items) };
     })
   );
@@ -131,9 +137,40 @@ app.get('/api/discover/genre-art', wrap(async (req, res) => {
 
 app.get('/api/discover/categories', wrap(async (req, res) => res.json(await audible.categories())));
 
+// ?page=0,1,2... gives 50 books per page. Audible has thousands per genre.
 app.get('/api/discover/category/:id', wrap(async (req, res) => {
   const sort = req.query.sort === 'new' ? '-ReleaseDate' : req.query.sort === 'rating' ? 'AvgRating' : 'BestSellers';
-  res.json(decorate(await audible.shelf({ categoryId: req.params.id, sort, num: 50 })));
+  const page = Math.min(Math.max(Number(req.query.page) || 0, 0), 40);
+  let items = await audible.shelf({ categoryId: req.params.id, sort, num: 50, page });
+  if (sort === '-ReleaseDate') {
+    const today = new Date().toISOString().slice(0, 10);
+    items = items.filter((b) => !b.releaseDate || b.releaseDate <= today);
+  }
+  res.json(decorate(items));
+}));
+
+app.get('/api/discover/category/:id/subs', wrap(async (req, res) => res.json(await audible.subcategories(req.params.id).catch(() => []))));
+
+// "Because you have X": books that people who got X also got. Uses this user's own library.
+app.get('/api/discover/for-you', wrap(async (req, res) => {
+  const c = claimed();
+  const mine = library
+    .all()
+    .filter((b) => b.asin && isMine(req, b, c))
+    .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))
+    .slice(0, 4);
+  const have = new Set(library.all().map((b) => b.asin).filter(Boolean));
+  const seen = new Set();
+  const shelves = (
+    await Promise.all(
+      mine.map(async (b) => {
+        const [also, author] = await Promise.all([audible.similar(b.asin, 'RawSimilarities', 30), audible.similar(b.asin, 'ByTheSameAuthor', 20)]);
+        const items = [...also, ...author].filter((x) => !have.has(x.asin) && !seen.has(x.asin) && seen.add(x.asin));
+        return items.length >= 4 ? { key: `because-${b.asin}`, title: `Because you have ${b.title}`, items: decorate(items) } : null;
+      })
+    )
+  ).filter(Boolean);
+  res.json({ shelves });
 }));
 
 app.get('/api/discover/search', wrap(async (req, res) => {

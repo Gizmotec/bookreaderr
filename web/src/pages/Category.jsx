@@ -1,20 +1,75 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { cached } from '../api';
 import { CatalogCard, gridCls } from '../components/BookCard';
-import { Chips } from '../components/ui';
+import { Chips, Spinner } from '../components/ui';
+
+const MAX_PAGES = 40; // 40 x 50 = 2000 books per list
 
 export function CategoryGrid({ id }) {
   const [sort, setSort] = useState('best');
+  const [sub, setSub] = useState('all');
+  const [subs, setSubs] = useState([]);
   const [items, setItems] = useState(null);
+  const [page, setPage] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [done, setDone] = useState(false);
+  const sentinel = useRef(null);
+  const cat = sub === 'all' ? id : sub;
+
   useEffect(() => {
+    setSub('all');
+    setSubs([]);
+    cached(`/api/discover/category/${id}/subs`, 6 * 3600 * 1000).then(setSubs).catch(() => {});
+  }, [id]);
+
+  // First page whenever the genre, sub-genre or sort changes.
+  useEffect(() => {
+    let live = true;
     setItems(null);
-    cached(`/api/discover/category/${id}?sort=${sort}`).then(setItems).catch(() => setItems([]));
-  }, [id, sort]);
+    setPage(0);
+    setDone(false);
+    cached(`/api/discover/category/${cat}?sort=${sort}&page=0`)
+      .then((r) => live && (setItems(r), setDone(r.length === 0)))
+      .catch(() => live && setItems([]));
+    return () => {
+      live = false;
+    };
+  }, [cat, sort]);
+
+  const more = async () => {
+    if (loadingMore || done || !items) return;
+    const next = page + 1;
+    if (next >= MAX_PAGES) return setDone(true);
+    setLoadingMore(true);
+    try {
+      const r = await cached(`/api/discover/category/${cat}?sort=${sort}&page=${next}`);
+      setItems((old) => {
+        const have = new Set(old.map((b) => b.asin));
+        return [...old, ...r.filter((b) => !have.has(b.asin))];
+      });
+      setPage(next);
+      if (!r.length) setDone(true);
+    } catch {
+      setDone(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // Load the next page when the bottom of the grid comes into view.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && more(), { rootMargin: '800px' });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+
   return (
     <>
       <Chips
-        className="mb-4 px-3"
+        className="mb-3 px-3"
         value={sort}
         onChange={setSort}
         options={[
@@ -23,6 +78,9 @@ export function CategoryGrid({ id }) {
           { value: 'rating', label: 'Top rated' },
         ]}
       />
+      {subs.length > 0 && (
+        <Chips className="mb-4 px-3" value={sub} onChange={setSub} options={[{ value: 'all', label: 'All' }, ...subs.map((s) => ({ value: s.id, label: s.name }))]} />
+      )}
       <div className={gridCls}>
         {items
           ? items.map((b) => <CatalogCard key={b.asin} b={b} className="fade-in" />)
@@ -34,6 +92,11 @@ export function CategoryGrid({ id }) {
               </div>
             ))}
       </div>
+      {items && !done && (
+        <div ref={sentinel} className="flex justify-center py-8">
+          {loadingMore && <Spinner className="size-6" />}
+        </div>
+      )}
     </>
   );
 }

@@ -84,10 +84,11 @@ export async function search(q, page = 0, num = 30, region) {
   return { total: data.total_results || 0, items: list(data) };
 }
 
-export async function shelf({ categoryId, sort = 'BestSellers', num = 24 } = {}) {
+export async function shelf({ categoryId, sort = 'BestSellers', num = 24, page = 0 } = {}) {
   const data = await call('catalog/products', {
     category_id: categoryId,
     num_results: num,
+    page,
     products_sort_by: sort,
     response_groups: RG,
     image_sizes: '500,900',
@@ -103,11 +104,11 @@ export async function product(asin) {
   return normalize(data.product);
 }
 
-export async function similar(asin, type = 'InTheSameSeries') {
+export async function similar(asin, type = 'InTheSameSeries', num = 20) {
   try {
     const data = await call(`catalog/products/${encodeURIComponent(asin)}/sims`, {
       similarity_type: type,
-      num_results: 20,
+      num_results: num,
       response_groups: RG,
       image_sizes: '500',
     });
@@ -123,3 +124,9 @@ export async function categories() {
 }
 
 export const REGIONS = Object.keys(HOSTS);
+
+// Sub-genres of one genre (for example Fantasy and Science Fiction under Sci-Fi & Fantasy).
+export async function subcategories(id) {
+  const data = await call(`catalog/categories/${encodeURIComponent(id)}`, { categories_num_levels: 1 });
+  return (data.category?.children || []).map((c) => ({ id: c.id, name: c.name }));
+}

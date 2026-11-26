@@ -135,6 +135,13 @@ export default function Home() {
   const [home, setHome] = useState(peekCache('/api/discover/home') || null);
   const [error, setError] = useState(null);
   const [genre, setGenre] = useState('all');
+  const [forYou, setForYou] = useState(null);
+  const libKey = (books || []).filter((b) => b.mine && b.asin).length;
+  useEffect(() => {
+    cached('/api/discover/for-you', 30 * 60 * 1000)
+      .then((r) => setForYou(r.shelves))
+      .catch(() => setForYou([]));
+  }, [libKey]);
 
   useEffect(() => {
     cached('/api/discover/home', 30 * 60 * 1000)
@@ -214,6 +221,14 @@ export default function Home() {
               <ShelfSkeleton />
             </>
           )}
+
+          {forYou?.map((s) => (
+            <Shelf key={s.key} title={s.title} subtitle="Listeners also got">
+              {s.items.map((b) => (
+                <CatalogCard key={b.asin} b={b} className={shelfItem} />
+              ))}
+            </Shelf>
+          ))}
 
           {home?.shelves.map((s) => (
             <Shelf key={s.key} title={s.title} subtitle={s.key === 'new' ? 'Just out' : 'Best sellers in'} to={s.categoryId ? `/category/${s.categoryId}?name=${encodeURIComponent(s.title)}` : undefined}>
