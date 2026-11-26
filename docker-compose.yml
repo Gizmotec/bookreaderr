@@ -1,0 +1,25 @@
+services:
+  bookreaderr:
+    build: .
+    container_name: bookreaderr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"       # web app
+      - "6881:6881"       # built-in torrent engine (forward this port on your router for faster downloads)
+      - "6881:6881/udp"
+    environment:
+      - TZ=Europe/London
+    volumes:
+      - ./data/config:/config         # settings, progress, covers
+      - ./data/audiobooks:/audiobooks # your library (point this at an existing audiobook folder if you have one)
+      - ./data/downloads:/downloads   # torrents in progress / seeding
+
+  # Optional: run Prowlarr next to it. Then use http://prowlarr:9696 in Bookreaderr settings.
+  # prowlarr:
+  #   image: lscr.io/linuxserver/prowlarr:latest
+  #   container_name: prowlarr
+  #   restart: unless-stopped
+  #   ports:
+  #     - "9696:9696"
+  #   volumes:
+  #     - ./data/prowlarr:/config

@@ -1,0 +1,24 @@
+{
+  "name": "bookreaderr-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^4.22.3",
+    "music-metadata": "^10.9.1",
+    "parse-torrent": "^11.0.24",
+    "webtorrent": "^2.8.5"
+  },
+  "overrides": {
+    "uint8-util": "2.2.5"
+  }
+}
